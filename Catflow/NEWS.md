@@ -15,3 +15,24 @@
   `eta` must span [0, 1] (first value 0 = lower boundary, last value 1 = slope
   surface), and `htyp`/`numh` are function arguments, not entries of
   `slope.list`.
+
+## Input validation and robustness (no change of the geometry values)
+
+- `make.geometry` now validates its input: `xsi`/`eta` must span the full
+  interval [0, 1] (first value 0 = lower boundary, last value 1 = slope
+  surface, tolerance 1e-6), be strictly increasing and contain at least 3
+  values (CATFLOW minimum grid). Invalid input stops with an explicit error
+  message instead of silently producing a wrong grid.
+- Internal robustness of the metric-coefficient derivatives: the chain-rule
+  factor of the second derivatives `dyb2de2`/`dyd2de2` is now written
+  explicitly (no numerical effect while the side splines are piecewise
+  linear), the second x-derivatives `dxb2de2`/`dxd2de2` are stated explicitly
+  instead of implicit `0 * eta` terms, and `cspe` builds the cubic Hermite
+  polynomial with exact end slopes when the two end slopes differ (previously
+  an inconsistent piecewise-linear blend); the historical straight-line
+  construction is kept bit-identical when both end slopes equal the secant
+  slope.
+- `make.geometry` returns its result invisibly as documented and reports body
+  errors with their original message: a leftover `on.exit(return(res))`
+  masked body errors with "object 'res' not found" and overrode the
+  invisibility.

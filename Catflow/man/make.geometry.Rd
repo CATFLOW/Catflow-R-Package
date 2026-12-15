@@ -109,8 +109,11 @@ geometry is between 0.8 and 1.2 m.
 
 The relative coordinates \code{xsi} and \code{eta} must span the full interval
 [0, 1]: the first value corresponds to the lower boundary, the last value to the
-slope surface. Note that \code{htyp} and \code{numh} are arguments of
-\code{make.geometry}; they are not read from \code{slope.list}.
+slope surface. This is checked (Catflow 0.999): \code{make.geometry} stops with
+an error if \code{xsi} or \code{eta} do not span [0, 1] (first value 0, last
+value 1, tolerance 1e-6), are not strictly increasing, or contain fewer than 3
+values (CATFLOW minimum grid). Note that \code{htyp} and \code{numh} are
+arguments of \code{make.geometry}; they are not read from \code{slope.list}.
 }
 \value{
 When assigned, the functions returns a list with the components:

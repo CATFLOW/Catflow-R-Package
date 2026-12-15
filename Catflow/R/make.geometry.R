@@ -48,6 +48,17 @@ function( # # # produces a geometry file for the CATFLOW code
   if(any(xsi>1) || any(xsi<0)) stop("xsi not limited to the interval 0 - 1!")
   eta <- slope.list[["eta"]]
    if(any(eta>1) || any(eta <0)) stop("eta not limited to the interval 0 - 1!")
+  # jw fix (Catflow 0.999): the grid construction in koor_dbm assumes unit
+  # parameters - xsi/eta must be strictly increasing, span [0, 1] exactly
+  # (first value 0 = lower boundary, last value 1 = slope surface) and
+  # provide at least 3 nodes (CATFLOW minimum grid iacnv/iacnl >= 3)
+  if (length(xsi) < 3 || length(eta) < 3)
+    stop("xsi and eta must have at least 3 values (CATFLOW minimum grid)!")
+  if (any(diff(xsi) <= 0) || any(diff(eta) <= 0))
+    stop("xsi and eta must be strictly increasing!")
+  if (abs(xsi[1]) > 1e-6 || abs(xsi[length(xsi)] - 1) > 1e-6 ||
+      abs(eta[1]) > 1e-6 || abs(eta[length(eta)] - 1) > 1e-6)
+    stop("xsi and eta must span the interval [0, 1] (first value 0 = lower boundary, last value 1 = slope surface)!")
 
   
   # check if file name is given, and optionally create directory
@@ -140,15 +151,35 @@ function( # # # produces a geometry file for the CATFLOW code
          pp.coefs <- cbind(yi, sl, c(c3,0), c(c4/dx, 0) )
                         # add 0 for linear extrapolation
         
-        # if(n == 2): linear relationship
-        } else { pp.breaks <- seq(xi[1],xi[2],length = 5)   
-            
-             lin <- lm(yi ~xi) 
-             y <- predict(lin,newdata = data.frame(xi = pp.breaks))   # constant
-              if(missing(valconds)){ b <- rep(coef(lin)[2], 5)   # linear - fitted
-             } else         b <- approx(valconds, n = 5)$y  #    - specified
-            pp.coefs <- cbind(y,b,0,0)
-         }
+        # if(n == 2): linear relationship or cubic Hermite with exact end slopes
+        # jw fix (Catflow 0.999): the spline is the straight line (values from
+        # the linear fit) when the specified end slopes agree with the secant
+        # slope; differing end slopes give the cubic Hermite polynomial of the
+        # single interval (a piecewise-linear blend of differing slopes would
+        # be kinked and discontinuous in slope at the knots)
+        } else if (n == 2) {
+             lin <- lm(yi ~xi)
+             sec <- unname(coef(lin)[2])
+             hx <- xi[2] - xi[1]
+             if (missing(valconds) ||
+                 isTRUE(all.equal(unname(c(valconds[1], valconds[2])),
+                                  c(sec, sec), tolerance = 1e-12))) {
+              pp.breaks <- seq(xi[1],xi[2],length = 5)
+              y <- predict(lin,newdata = data.frame(xi = pp.breaks))
+              b <- rep(sec, 5)
+              pp.coefs <- cbind(y,b,0,0)
+             } else {
+              if (length(valconds) != 2)
+                stop("cspe: valconds must contain the two end slopes!")
+              if (!(hx > 0)) stop("cspe: knots must be strictly increasing!")
+              dsl <- (yi[2]-yi[1])/hx
+              cc2 <- (3*dsl - 2*valconds[1] - valconds[2])/hx
+              cc3 <- (valconds[1] + valconds[2] - 2*dsl)/hx^2
+              pp.breaks <- xi
+              pp.coefs <- rbind(c(yi[1], valconds[1], cc2, cc3),
+                                c(yi[2], valconds[2], cc2, cc3))
+             }
+        } else stop("cspe: at least 2 points required (n = ", n, ")")
         
         # Factors are: y constant, b linear, c quadratic, d cubic  
         colnames(pp.coefs) <- c("y","b","c","d")
@@ -302,7 +333,8 @@ function( # # # produces a geometry file for the CATFLOW code
            m <- length(et)
            if (typ == 1){
             yb <-  predict (ppyb, xb(et, typ), deriv = 2)$y   
-             yb <- yb* dxbde(et, typ)             
+             # jw fix (Catflow 0.999): chain rule - d2y/deta2 = y''(xb)*(dxb/deta)^2
+            yb <- yb* dxbde(et, typ)^2             
            } else if (typ == 2 || typ == 3 ) yb <- rep(0, m) # zero slope (vertical)
         return(yb)}             
           
@@ -310,10 +342,17 @@ function( # # # produces a geometry file for the CATFLOW code
        # at side D: second derivative of ppyd
            m <- length(et)
            if (typ == 1){
-            yd <- predict (ppyd, xd(et, typ), deriv = 2)$y  
-             yd <- yd * dxdde(et, typ)        
+            yd <- predict (ppyd, xd(et, typ), deriv = 2)$y
+            # jw fix (Catflow 0.999): chain rule - d2y/deta2 = y''(xd)*(dxd/deta)^2
+             yd <- yd * dxdde(et, typ)^2        
            } else if (typ == 2 || typ == 3 ) yd <- rep(0, m)
         return(yd)}
+       
+       # jw fix (Catflow 0.999): explicit second x-derivatives - xb/xd are
+       # linear in eta for all slope types (type 1: straight line between the
+       # side endpoints; types 2/3: constant), so d2x/deta2 is identically zero
+       dxb2de2 <- function(et,typ = htyp,...){ rep(0, length(et)) }
+       dxd2de2 <- function(et,typ = htyp,...){ rep(0, length(et)) }
       
       #-------------------------------------------------------------------------------
        koor_dbm <- function(eta, tau, tau_anz = 1.5* xsi_anz, ...){
@@ -388,17 +427,17 @@ function( # # # produces a geometry file for the CATFLOW code
              ( (xc(xsi_n)-xc(xsi_1)) - (xsi_n-xsi_1)*(dxcdt(xsi_1) - lam_cd*dydde(eta)))
          
         dhb_y_de <- (dydde(eta)-dybde(eta)) +
-             f_eta_m * ( -(xsi_n-xsi_1)*( lam_ab*0 * eta)) -
+             f_eta_m * ( -(xsi_n-xsi_1)*( lam_ab*dxb2de2(eta))) -
              ( (ya(xsi_n)-ya(xsi_1)) - (xsi_n-xsi_1)*(dyadt(xsi_n) +
               lam_ab*dxbde(eta))) +
-             f_eta_1 * ( -(xsi_n-xsi_1)*( lam_bc* 0 *eta)) +
+             f_eta_1 * ( -(xsi_n-xsi_1)*( lam_bc*dxb2de2(eta))) +
              ( (yc(xsi_n)-yc(xsi_1)) - (xsi_n-xsi_1)*(dycdt(xsi_n) + lam_bc*dxbde(eta)))
          
         dhd_y_de <- (dydde(eta)-dybde(eta)) +
-            f_eta_m * ( -(xsi_n-xsi_1)*( lam_da*0*eta)) -
+            f_eta_m * ( -(xsi_n-xsi_1)*( lam_da*dxd2de2(eta))) -
             ( (ya(xsi_n)-ya(xsi_1)) - (xsi_n-xsi_1)*(dyadt(xsi_1) + 
               lam_da*dxdde(eta))) +
-            f_eta_1 * ( -(xsi_n-xsi_1)*( lam_cd*0*(eta))) +
+            f_eta_1 * ( -(xsi_n-xsi_1)*( lam_cd*dxd2de2(eta))) +
             ( (yc(xsi_n)-yc(xsi_1)) - (xsi_n-xsi_1)*(dycdt(xsi_1) + lam_cd*dxdde(eta)))
         
         dhdb_xdt <- rep(1,length(tau)) %o% (-xd(eta) + xb(eta)) +
@@ -476,7 +515,10 @@ function( # # # produces a geometry file for the CATFLOW code
 ################################################################################
 # Start of geometry routine
 ################################################################################
-  on.exit(return(res), add = TRUE)
+  # jw fix (Catflow 0.999): removed on.exit(return(res), add = TRUE) - 'res'
+  # does not exist before the end of the routine, so an error in the body was
+  # masked by "object 'res' not found"; the handler also overrode the
+  # invisible(res) return with a visible one.
  
  tik <- Sys.time()
 
