@@ -5,3 +5,7 @@ OLD/*
 /*.R
 /*.code-workspace
 /Catflow/vignettes/FIG/*
+/Catflow/vignettes/Catflow.aux
+/Catflow/vignettes/Catflow.fdb_latexmk
+/Catflow/vignettes/Catflow.fls
+/Catflow/vignettes/Catflow.log
