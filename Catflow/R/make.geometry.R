@@ -199,8 +199,10 @@ function( # # # produces a geometry file for the CATFLOW code
       #  misc. functions for generating geometry
       ### 
         xa <- function (tau, typ = htyp,...){
-            if (typ == 1 || typ == 3 ) { xa <- tau*(max_xa-min_xa)+min_xa
-            } else if (typ == 2) xa <- tau
+        # jw fix (Catflow 0.999): typ == 2 scales to the domain length as well;
+        #   previously xa(tau) = tau (unit interval) while xb/xd/hdb are in [m]
+            if (typ == 1 || typ == 2 || typ == 3 ) { xa <- tau*(max_xa-min_xa)+min_xa
+            }
          return(xa)}
         
         xb <- function(et,typ = htyp,...){
@@ -257,7 +259,7 @@ function( # # # produces a geometry file for the CATFLOW code
           if (typ == 1){                   
            yb <- predict (ppyb, xb(et, typ), deriv = 1)$y   ## gradient at location xb(et)
            yb <- yb * dxbde(et, typ)               
-          } else if (typ == 2 || typ == 3 ) yb = rep(1, m)  # ppyb defined in vertical direction!
+          } else if (typ == 2 || typ == 3 ) yb <- rep(diff(range(pyb)), m)  # jw fix (Catflow 0.999): dy/deta = layer thickness [m] (was 1)
         return(yb)}                   
          
        dydde <- function (et, typ = htyp,... ){
@@ -266,14 +268,14 @@ function( # # # produces a geometry file for the CATFLOW code
           if (typ == 1){
            yd <- predict(ppyd, xd(et, typ), deriv = 1)$y     
             yd <- yd * dxdde(et, typ)
-          } else if (typ == 2 || typ == 3 ) yd <- rep(1, m)
+          } else if (typ == 2 || typ == 3 ) yd <- rep(diff(range(pyd)), m)  # jw fix (Catflow 0.999): dy/deta = layer thickness [m] (was 1)
         return(yd)}
        
        dxadt <- function (tau, typ = htyp,...){ 
        # lower left corner of side A
           m <- length(tau)
           xa <- rep(1,m)
-           if (typ == 1 || typ == 3 ) xa <- xa * (max_xa-min_xa)     
+           if (typ == 1 || typ == 2 || typ == 3 ) xa <- xa * (max_xa-min_xa)   # jw fix (Catflow 0.999): typ 2 included
         return(xa)}
            
        dxcdt <- function(tau,...) {

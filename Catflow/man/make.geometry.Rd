@@ -105,7 +105,12 @@ This is done in an iterative way by taking more mid-points into account until th
 thickness of the slope layer is within the range (1 +/- thick.tol)*dyy. The thickness
 tolerance 'thick.tol' defaults to 0.2, which means that for a desired thickness of 1 m
 (dyy = 1), the lower boundary will be iteratively refined until the thickness of the
-geometry is between 0.8 and 1.2 m. 
+geometry is between 0.8 and 1.2 m.
+
+The relative coordinates \code{xsi} and \code{eta} must span the full interval
+[0, 1]: the first value corresponds to the lower boundary, the last value to the
+slope surface. Note that \code{htyp} and \code{numh} are arguments of
+\code{make.geometry}; they are not read from \code{slope.list}.
 }
 \value{
 When assigned, the functions returns a list with the components:
